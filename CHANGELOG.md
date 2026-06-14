@@ -12,5 +12,6 @@ All notable changes to this plugin are documented in this file.
 - Optional conversion mode to keep original RML Gallery blocks after inserted core Gallery blocks.
 - Conversion backups stored in post meta.
 - Rollback support for converted posts.
+- Cleanup action for deleting converter backup/report metadata after migration acceptance.
 - RML shortcut handling that maps shortcut rows back to original attachment IDs.
 - GitHub Actions release workflow for tag-built plugin zip files.

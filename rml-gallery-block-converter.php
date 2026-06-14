@@ -82,6 +82,8 @@ function rmlgbc_render_admin_page() {
 			$result = rmlgbc_process_posts( $post_types, true, $post_id, $keep_rml );
 		} elseif ( 'rollback' === $action ) {
 			$result = rmlgbc_rollback_posts( $post_types, $post_id );
+		} elseif ( 'cleanup' === $action ) {
+			$result = rmlgbc_cleanup_posts( $post_types, $post_id );
 		}
 	}
 
@@ -154,6 +156,9 @@ function rmlgbc_render_admin_page() {
 				<button type="submit" class="button button-secondary" name="rmlgbc_action" value="rollback">
 					<?php esc_html_e( 'Rollback Converted Posts', 'rml-gallery-block-converter' ); ?>
 				</button>
+				<button type="submit" class="button button-secondary" name="rmlgbc_action" value="cleanup">
+					<?php esc_html_e( 'Delete Conversion Backups', 'rml-gallery-block-converter' ); ?>
+				</button>
 			</p>
 		</form>
 
@@ -164,6 +169,7 @@ function rmlgbc_render_admin_page() {
 				<li><?php esc_html_e( 'Keep Real Media Library active until conversion is complete, because the converter reads its gallery table.', 'rml-gallery-block-converter' ); ?></li>
 				<li><?php esc_html_e( 'Run a dry run first and review any warnings before applying changes.', 'rml-gallery-block-converter' ); ?></li>
 				<li><?php esc_html_e( 'Each converted post receives a one-time backup of its original content for rollback.', 'rml-gallery-block-converter' ); ?></li>
+				<li><?php esc_html_e( 'Only delete conversion backups after you are sure rollback is no longer needed.', 'rml-gallery-block-converter' ); ?></li>
 			</ol>
 		</div>
 	</div>
@@ -561,6 +567,124 @@ function rmlgbc_rollback_posts( $post_types, $target_post_id = 0 ) {
 	}
 
 	return $result;
+}
+
+/**
+ * Delete converter backup and report meta for selected posts.
+ *
+ * @param array $post_types     Post types to clean.
+ * @param int   $target_post_id Optional single post ID to clean.
+ * @return array
+ */
+function rmlgbc_cleanup_posts( $post_types, $target_post_id = 0 ) {
+	$result = array(
+		'title'   => __( 'Cleanup Complete', 'rml-gallery-block-converter' ),
+		'message' => __( 'Conversion backup and report metadata was deleted for the selected scope.', 'rml-gallery-block-converter' ),
+		'stats'   => array(
+			'Posts scanned' => 0,
+			'Posts cleaned' => 0,
+			'Meta deleted'  => 0,
+		),
+		'items'   => array(),
+		'errors'  => array(),
+	);
+
+	if ( empty( $post_types ) && ! $target_post_id ) {
+		$result['errors'][] = __( 'No post types were selected.', 'rml-gallery-block-converter' );
+		return $result;
+	}
+
+	$post_ids = rmlgbc_get_backup_post_ids( $post_types, $target_post_id );
+	$result['stats']['Posts scanned'] = count( $post_ids );
+
+	if ( $target_post_id && empty( $post_ids ) ) {
+		$result['errors'][] = sprintf(
+			/* translators: %d: post ID. */
+			__( 'Post ID %d does not have conversion metadata to clean.', 'rml-gallery-block-converter' ),
+			$target_post_id
+		);
+	}
+
+	$meta_keys = rmlgbc_get_managed_meta_keys();
+
+	foreach ( $post_ids as $post_id ) {
+		$post_id = (int) $post_id;
+		$post    = get_post( $post_id );
+		$deleted = 0;
+
+		if ( ! $post ) {
+			continue;
+		}
+
+		foreach ( $meta_keys as $meta_key ) {
+			if ( metadata_exists( 'post', $post_id, $meta_key ) ) {
+				delete_post_meta( $post_id, $meta_key );
+				$deleted++;
+			}
+		}
+
+		if ( $deleted > 0 ) {
+			$result['stats']['Posts cleaned']++;
+			$result['stats']['Meta deleted'] += $deleted;
+		}
+
+		$result['items'][] = array(
+			'id'        => $post_id,
+			'title'     => get_the_title( $post_id ),
+			'post_type' => $post->post_type,
+			'blocks'    => 0,
+			'images'    => 0,
+			'status'    => sprintf(
+				/* translators: %d: number of post meta rows deleted. */
+				_n( '%d meta value deleted', '%d meta values deleted', $deleted, 'rml-gallery-block-converter' ),
+				$deleted
+			),
+		);
+	}
+
+	return $result;
+}
+
+/**
+ * Return post IDs with converter backup metadata.
+ *
+ * @param array $post_types     Post types to scan.
+ * @param int   $target_post_id Optional single post ID.
+ * @return array
+ */
+function rmlgbc_get_backup_post_ids( $post_types, $target_post_id = 0 ) {
+	global $wpdb;
+
+	if ( $target_post_id ) {
+		return metadata_exists( 'post', $target_post_id, RMLGBC_BACKUP_META ) ? array( $target_post_id ) : array();
+	}
+
+	$placeholders = implode( ',', array_fill( 0, count( $post_types ), '%s' ) );
+	$query_args   = array_merge( array( RMLGBC_BACKUP_META ), $post_types );
+
+	return array_map(
+		'absint',
+		$wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT DISTINCT p.ID FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = p.ID WHERE pm.meta_key = %s AND p.post_type IN ($placeholders) ORDER BY p.ID ASC",
+				$query_args
+			)
+		)
+	);
+}
+
+/**
+ * Return post meta keys managed by this plugin.
+ *
+ * @return array
+ */
+function rmlgbc_get_managed_meta_keys() {
+	return array(
+		RMLGBC_BACKUP_META,
+		RMLGBC_BACKUP_DATE_META,
+		RMLGBC_CONVERTED_META,
+		RMLGBC_REPORT_META,
+	);
 }
 
 /**

@@ -42,6 +42,7 @@ The tool provides:
 - Conversion mode.
 - Optional mode to keep the original RML Gallery block after inserting the converted Gallery block.
 - Rollback for posts that were converted by this plugin.
+- Cleanup action for deleting converter backup/report metadata after migration is accepted.
 - Per-post conversion report.
 
 ## Recommended Workflow
@@ -75,6 +76,21 @@ This option is off by default because most migrations should end with only nativ
 Before updating a post, the converter stores the original `post_content` in post meta.
 
 Rollback restores that original content for selected post types. It does not delete the stored backup meta, so rollback can be repeated if needed.
+
+## Cleanup
+
+After converted content has been reviewed and rollback is no longer needed, use **Delete Conversion Backups** to remove this plugin's backup and report metadata for the selected scope.
+
+Cleanup deletes only these post meta keys:
+
+```text
+_rmlgbc_original_post_content
+_rmlgbc_original_post_content_date
+_rmlgbc_converted_at
+_rmlgbc_conversion_report
+```
+
+Cleanup does not delete Real Media Library data and does not change post content.
 
 ## Notes
 
