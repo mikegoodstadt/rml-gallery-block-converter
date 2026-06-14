@@ -41,6 +41,7 @@ The tool provides:
 - Dry run mode.
 - Conversion mode.
 - Optional mode to keep the original RML Gallery block after inserting the converted Gallery block.
+- Pre-conversion WordPress revision capture when the post type supports revisions.
 - Rollback for posts that were converted by this plugin.
 - Cleanup action for deleting converter backup/report metadata after migration is accepted.
 - Per-post conversion report.
@@ -74,6 +75,8 @@ This option is off by default because most migrations should end with only nativ
 ## Rollback
 
 Before updating a post, the converter stores the original `post_content` in post meta.
+
+When the post type supports WordPress revisions, the converter also saves a pre-conversion revision immediately before updating the post. This helps preserve the RML Gallery version in normal WordPress revision history.
 
 Rollback restores that original content for selected post types. It does not delete the stored backup meta, so rollback can be repeated if needed.
 

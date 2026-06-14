@@ -3,7 +3,7 @@
  * Plugin Name: RML Gallery Block Converter
  * Plugin URI: https://github.com/mikegoodstadt/rml-gallery-block-converter
  * Description: Converts Real Media Library Gallery blocks into native WordPress Gallery blocks.
- * Version: 0.1.0
+ * Version: 0.2.0
  * Author: Mike Goodstadt
  * Text Domain: rml-gallery-block-converter
  * Requires at least: 6.0
@@ -376,6 +376,7 @@ function rmlgbc_process_posts( $post_types, $write, $target_post_id = 0, $keep_r
 			'Posts changed'    => 0,
 			'RML blocks found' => 0,
 			'Images mapped'    => 0,
+			'Revisions saved'  => 0,
 			'Scope'            => $target_post_id ? sprintf(
 				/* translators: %d: post ID. */
 				__( 'Single post ID %d', 'rml-gallery-block-converter' ),
@@ -432,6 +433,10 @@ function rmlgbc_process_posts( $post_types, $write, $target_post_id = 0, $keep_r
 				update_post_meta( $post_id, RMLGBC_BACKUP_DATE_META, current_time( 'mysql' ) );
 			}
 
+			if ( rmlgbc_save_pre_conversion_revision( $post_id ) ) {
+				$result['stats']['Revisions saved']++;
+			}
+
 			$updated = wp_update_post(
 				array(
 					'ID'           => $post_id,
@@ -473,6 +478,24 @@ function rmlgbc_process_posts( $post_types, $write, $target_post_id = 0, $keep_r
 	}
 
 	return $result;
+}
+
+/**
+ * Save the current post content as a revision before conversion changes it.
+ *
+ * @param int $post_id Post ID.
+ * @return bool
+ */
+function rmlgbc_save_pre_conversion_revision( $post_id ) {
+	$post = get_post( $post_id );
+
+	if ( ! $post || ! post_type_supports( $post->post_type, 'revisions' ) || ! function_exists( 'wp_save_post_revision' ) ) {
+		return false;
+	}
+
+	$revision_id = wp_save_post_revision( $post_id );
+
+	return is_numeric( $revision_id ) && (int) $revision_id > 0;
 }
 
 /**
