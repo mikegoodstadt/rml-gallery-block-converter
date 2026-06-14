@@ -37,8 +37,10 @@ After activation, go to:
 The tool provides:
 
 - Post type selection.
+- Optional single post ID targeting.
 - Dry run mode.
 - Conversion mode.
+- Optional mode to keep the original RML Gallery block after inserting the converted Gallery block.
 - Rollback for posts that were converted by this plugin.
 - Per-post conversion report.
 
@@ -48,10 +50,25 @@ The tool provides:
 2. Keep Real Media Library active.
 3. Run a dry run.
 4. Review the listed posts and warnings.
-5. Run conversion.
-6. Review converted posts in the editor and on the front end.
-7. Deactivate Real Media Library only after verification.
-8. Keep this plugin available until rollback is no longer needed.
+5. Optionally enter a single post ID and convert one post first.
+6. Run conversion for the full selected scope.
+7. Review converted posts in the editor and on the front end.
+8. Deactivate Real Media Library only after verification.
+9. Keep this plugin available until rollback is no longer needed.
+
+## Single Post Testing
+
+Enter a post ID in the **Single post ID** field to scan or convert only that post.
+
+When a single post ID is provided, post type selections are ignored for that run.
+
+## Keeping the Original RML Block
+
+By default, conversion replaces each RML Gallery block with a native WordPress Gallery block.
+
+For comparison testing, enable **Keep the original RML Gallery block after inserting the new core Gallery block**. This inserts the converted Gallery block before the original RML block.
+
+This option is off by default because most migrations should end with only native Gallery blocks in the content.
 
 ## Rollback
 

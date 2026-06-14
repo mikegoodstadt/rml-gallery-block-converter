@@ -65,19 +65,23 @@ function rmlgbc_render_admin_page() {
 
 	$result     = null;
 	$post_types = rmlgbc_get_selected_post_types();
+	$post_id    = 0;
+	$keep_rml   = false;
 
 	if ( isset( $_POST['rmlgbc_action'] ) ) {
 		check_admin_referer( RMLGBC_NONCE_ACTION );
 
 		$action     = sanitize_key( wp_unslash( $_POST['rmlgbc_action'] ) );
 		$post_types = rmlgbc_sanitize_post_types( isset( $_POST['rmlgbc_post_types'] ) ? (array) wp_unslash( $_POST['rmlgbc_post_types'] ) : array() );
+		$post_id    = isset( $_POST['rmlgbc_post_id'] ) ? absint( wp_unslash( $_POST['rmlgbc_post_id'] ) ) : 0;
+		$keep_rml   = ! empty( $_POST['rmlgbc_keep_rml'] );
 
 		if ( 'dry_run' === $action ) {
-			$result = rmlgbc_process_posts( $post_types, false );
+			$result = rmlgbc_process_posts( $post_types, false, $post_id, $keep_rml );
 		} elseif ( 'convert' === $action ) {
-			$result = rmlgbc_process_posts( $post_types, true );
+			$result = rmlgbc_process_posts( $post_types, true, $post_id, $keep_rml );
 		} elseif ( 'rollback' === $action ) {
-			$result = rmlgbc_rollback_posts( $post_types );
+			$result = rmlgbc_rollback_posts( $post_types, $post_id );
 		}
 	}
 
@@ -119,6 +123,26 @@ function rmlgbc_render_admin_page() {
 					</label>
 				<?php endforeach; ?>
 			</fieldset>
+
+			<h2><?php esc_html_e( 'Scope', 'rml-gallery-block-converter' ); ?></h2>
+			<p>
+				<label for="rmlgbc_post_id"><strong><?php esc_html_e( 'Single post ID', 'rml-gallery-block-converter' ); ?></strong></label><br>
+				<input type="number" min="1" step="1" id="rmlgbc_post_id" name="rmlgbc_post_id" value="<?php echo $post_id ? esc_attr( $post_id ) : ''; ?>" class="regular-text">
+			</p>
+			<p class="description">
+				<?php esc_html_e( 'Leave blank to scan all selected post types. Enter a post ID to scan only that post; post type selections are ignored for that run.', 'rml-gallery-block-converter' ); ?>
+			</p>
+
+			<h2><?php esc_html_e( 'Conversion Options', 'rml-gallery-block-converter' ); ?></h2>
+			<p>
+				<label>
+					<input type="checkbox" name="rmlgbc_keep_rml" value="1" <?php checked( $keep_rml ); ?>>
+					<?php esc_html_e( 'Keep the original RML Gallery block after inserting the new core Gallery block.', 'rml-gallery-block-converter' ); ?>
+				</label>
+			</p>
+			<p class="description">
+				<?php esc_html_e( 'Default is off. Use this only when you want to compare the converted gallery with the original RML gallery before removing RML.', 'rml-gallery-block-converter' ); ?>
+			</p>
 
 			<p>
 				<button type="submit" class="button button-secondary" name="rmlgbc_action" value="dry_run">
@@ -331,11 +355,13 @@ function rmlgbc_get_status_counts() {
 /**
  * Process posts for dry run or conversion.
  *
- * @param array $post_types Post types to scan.
- * @param bool  $write      Whether to write changes.
+ * @param array $post_types     Post types to scan.
+ * @param bool  $write          Whether to write changes.
+ * @param int   $target_post_id Optional single post ID to scan.
+ * @param bool  $keep_rml       Whether to keep original RML blocks after converted blocks.
  * @return array
  */
-function rmlgbc_process_posts( $post_types, $write ) {
+function rmlgbc_process_posts( $post_types, $write, $target_post_id = 0, $keep_rml = false ) {
 	$result = array(
 		'title'   => $write ? __( 'Conversion Complete', 'rml-gallery-block-converter' ) : __( 'Dry Run Complete', 'rml-gallery-block-converter' ),
 		'message' => $write ? __( 'Matching RML Gallery blocks were converted to core Gallery blocks.', 'rml-gallery-block-converter' ) : __( 'No content was changed.', 'rml-gallery-block-converter' ),
@@ -344,12 +370,18 @@ function rmlgbc_process_posts( $post_types, $write ) {
 			'Posts changed'    => 0,
 			'RML blocks found' => 0,
 			'Images mapped'    => 0,
+			'Scope'            => $target_post_id ? sprintf(
+				/* translators: %d: post ID. */
+				__( 'Single post ID %d', 'rml-gallery-block-converter' ),
+				$target_post_id
+			) : __( 'Selected post types', 'rml-gallery-block-converter' ),
+			'Keep RML blocks'  => $keep_rml ? __( 'yes', 'rml-gallery-block-converter' ) : __( 'no', 'rml-gallery-block-converter' ),
 		),
 		'items'   => array(),
 		'errors'  => array(),
 	);
 
-	if ( empty( $post_types ) ) {
+	if ( empty( $post_types ) && ! $target_post_id ) {
 		$result['errors'][] = __( 'No post types were selected.', 'rml-gallery-block-converter' );
 		return $result;
 	}
@@ -359,8 +391,16 @@ function rmlgbc_process_posts( $post_types, $write ) {
 		return $result;
 	}
 
-	$post_ids = rmlgbc_get_candidate_post_ids( $post_types );
+	$post_ids = rmlgbc_get_candidate_post_ids( $post_types, $target_post_id );
 	$result['stats']['Posts scanned'] = count( $post_ids );
+
+	if ( $target_post_id && empty( $post_ids ) ) {
+		$result['errors'][] = sprintf(
+			/* translators: %d: post ID. */
+			__( 'Post ID %d was not found or does not contain an RML Gallery block.', 'rml-gallery-block-converter' ),
+			$target_post_id
+		);
+	}
 
 	foreach ( $post_ids as $post_id ) {
 		$post = get_post( $post_id );
@@ -368,7 +408,7 @@ function rmlgbc_process_posts( $post_types, $write ) {
 			continue;
 		}
 
-		$conversion = rmlgbc_convert_content( $post->post_content );
+		$conversion = rmlgbc_convert_content( $post->post_content, $keep_rml );
 
 		$result['stats']['RML blocks found'] += $conversion['blocks'];
 		$result['stats']['Images mapped']    += $conversion['images'];
@@ -432,10 +472,11 @@ function rmlgbc_process_posts( $post_types, $write ) {
 /**
  * Roll posts back from stored content backups.
  *
- * @param array $post_types Post types to restore.
+ * @param array $post_types     Post types to restore.
+ * @param int   $target_post_id Optional single post ID to restore.
  * @return array
  */
-function rmlgbc_rollback_posts( $post_types ) {
+function rmlgbc_rollback_posts( $post_types, $target_post_id = 0 ) {
 	global $wpdb;
 
 	$result = array(
@@ -449,22 +490,34 @@ function rmlgbc_rollback_posts( $post_types ) {
 		'errors'  => array(),
 	);
 
-	if ( empty( $post_types ) ) {
+	if ( empty( $post_types ) && ! $target_post_id ) {
 		$result['errors'][] = __( 'No post types were selected.', 'rml-gallery-block-converter' );
 		return $result;
 	}
 
-	$placeholders = implode( ',', array_fill( 0, count( $post_types ), '%s' ) );
-	$query_args   = array_merge( array( RMLGBC_BACKUP_META ), $post_types );
+	if ( $target_post_id ) {
+		$post_ids = metadata_exists( 'post', $target_post_id, RMLGBC_BACKUP_META ) ? array( $target_post_id ) : array();
+	} else {
+		$placeholders = implode( ',', array_fill( 0, count( $post_types ), '%s' ) );
+		$query_args   = array_merge( array( RMLGBC_BACKUP_META ), $post_types );
 
-	$post_ids = $wpdb->get_col(
-		$wpdb->prepare(
-			"SELECT DISTINCT p.ID FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = p.ID WHERE pm.meta_key = %s AND p.post_type IN ($placeholders) ORDER BY p.ID ASC",
-			$query_args
-		)
-	);
+		$post_ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT DISTINCT p.ID FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = p.ID WHERE pm.meta_key = %s AND p.post_type IN ($placeholders) ORDER BY p.ID ASC",
+				$query_args
+			)
+		);
+	}
 
 	$result['stats']['Posts scanned'] = count( $post_ids );
+
+	if ( $target_post_id && empty( $post_ids ) ) {
+		$result['errors'][] = sprintf(
+			/* translators: %d: post ID. */
+			__( 'Post ID %d does not have a stored conversion backup.', 'rml-gallery-block-converter' ),
+			$target_post_id
+		);
+	}
 
 	foreach ( $post_ids as $post_id ) {
 		$post_id = (int) $post_id;
@@ -513,11 +566,25 @@ function rmlgbc_rollback_posts( $post_types ) {
 /**
  * Return posts that contain RML Gallery blocks.
  *
- * @param array $post_types Post types to scan.
+ * @param array $post_types     Post types to scan.
+ * @param int   $target_post_id Optional single post ID to scan.
  * @return array
  */
-function rmlgbc_get_candidate_post_ids( $post_types ) {
+function rmlgbc_get_candidate_post_ids( $post_types, $target_post_id = 0 ) {
 	global $wpdb;
+
+	if ( $target_post_id ) {
+		return array_map(
+			'absint',
+			$wpdb->get_col(
+				$wpdb->prepare(
+					"SELECT ID FROM {$wpdb->posts} WHERE ID = %d AND post_status NOT IN ('trash','auto-draft') AND post_content LIKE %s",
+					$target_post_id,
+					'%' . $wpdb->esc_like( 'wp:' . RMLGBC_BLOCK_NAME ) . '%'
+				)
+			)
+		);
+	}
 
 	$placeholders = implode( ',', array_fill( 0, count( $post_types ), '%s' ) );
 	$query_args   = array_merge(
@@ -539,10 +606,11 @@ function rmlgbc_get_candidate_post_ids( $post_types ) {
 /**
  * Convert RML Gallery blocks in a content string.
  *
- * @param string $content Post content.
+ * @param string $content  Post content.
+ * @param bool   $keep_rml Whether to keep original RML blocks after converted blocks.
  * @return array
  */
-function rmlgbc_convert_content( $content ) {
+function rmlgbc_convert_content( $content, $keep_rml = false ) {
 	$stats = array(
 		'content' => $content,
 		'changed' => false,
@@ -553,7 +621,7 @@ function rmlgbc_convert_content( $content ) {
 	);
 
 	$blocks           = parse_blocks( $content );
-	$converted_blocks = rmlgbc_convert_blocks( $blocks, $stats );
+	$converted_blocks = rmlgbc_convert_blocks( $blocks, $stats, $keep_rml );
 
 	if ( $stats['changed'] ) {
 		$stats['content'] = serialize_blocks( $converted_blocks );
@@ -565,18 +633,22 @@ function rmlgbc_convert_content( $content ) {
 /**
  * Convert parsed blocks recursively.
  *
- * @param array $blocks Parsed blocks.
- * @param array $stats  Conversion stats, passed by reference.
+ * @param array $blocks   Parsed blocks.
+ * @param array $stats    Conversion stats, passed by reference.
+ * @param bool  $keep_rml Whether to keep original RML blocks after converted blocks.
  * @return array
  */
-function rmlgbc_convert_blocks( $blocks, &$stats ) {
-	foreach ( $blocks as $index => $block ) {
+function rmlgbc_convert_blocks( $blocks, &$stats, $keep_rml = false ) {
+	$converted = array();
+
+	foreach ( $blocks as $block ) {
 		if ( RMLGBC_BLOCK_NAME === $block['blockName'] ) {
 			$fid = isset( $block['attrs']['fid'] ) ? absint( $block['attrs']['fid'] ) : 0;
 			$stats['blocks']++;
 
 			if ( 0 === $fid ) {
 				$stats['errors'][] = __( 'Found an RML Gallery block without a valid fid.', 'rml-gallery-block-converter' );
+				$converted[]       = $block;
 				continue;
 			}
 
@@ -590,24 +662,33 @@ function rmlgbc_convert_blocks( $blocks, &$stats ) {
 					__( 'RML gallery %d did not resolve to any image attachments.', 'rml-gallery-block-converter' ),
 					$fid
 				);
+				$converted[] = $block;
 				continue;
 			}
 
 			$gallery_block = rmlgbc_build_core_gallery_block( $attachment_ids, $block );
 			if ( $gallery_block ) {
-				$blocks[ $index ] = $gallery_block;
+				$converted[]      = $gallery_block;
 				$stats['changed'] = true;
+
+				if ( $keep_rml ) {
+					$converted[] = $block;
+				}
+			} else {
+				$converted[] = $block;
 			}
 
 			continue;
 		}
 
 		if ( ! empty( $block['innerBlocks'] ) ) {
-			$blocks[ $index ]['innerBlocks'] = rmlgbc_convert_blocks( $block['innerBlocks'], $stats );
+			$block['innerBlocks'] = rmlgbc_convert_blocks( $block['innerBlocks'], $stats, $keep_rml );
 		}
+
+		$converted[] = $block;
 	}
 
-	return $blocks;
+	return $converted;
 }
 
 /**
